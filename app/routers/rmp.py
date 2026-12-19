@@ -15,18 +15,22 @@ router = APIRouter(prefix="/rmp", tags=["rmp"])
 def list_rmp_restaurants(
     session: Annotated[Session, Depends(get_session)],
     state: Annotated[
-        str | None, Query(description="Two-letter state code, e.g. CA")
+        str | None, Query(max_length=10, description="Two-letter state code, e.g. CA")
     ] = None,
     city: Annotated[
-        str | None, Query(description="City name, e.g. Los Angeles")
+        str | None, Query(max_length=100, description="City name, e.g. Los Angeles")
     ] = None,
     county: Annotated[
-        str | None, Query(description="County name, e.g. 'Los Angeles'")
+        str | None, Query(max_length=100, description="County name, e.g. 'Los Angeles'")
     ] = None,
-    zip_code: Annotated[str | None, Query(description="Five-digit ZIP code")] = None,
+    zip_code: Annotated[
+        str | None, Query(max_length=10, description="Five-digit ZIP code")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 25,
-    q: Annotated[str | None, Query(description="Full-text search query")] = None,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    q: Annotated[
+        str | None, Query(max_length=100, description="Full-text search query")
+    ] = None,
+    offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
 ) -> StoreListResponse:
     """Search Restaurant Meals Program (RMP) locations, where eligible SNAP
     recipients can buy prepared meals with EBT. Results are paginated; use

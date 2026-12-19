@@ -325,6 +325,7 @@ It can support:
 - OpenAPI schema: https://ebtapi.com/openapi.json
 - Interactive REST docs: https://ebtapi.com/docs
 - Privacy policy: https://ebtapi.com/privacy
+- Terms of service: https://ebtapi.com/terms
 
 Independent third-party project using public USDA SNAP retailer data; not affiliated with or endorsed by the USDA.
 ## Releases

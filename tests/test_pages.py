@@ -22,7 +22,12 @@ def test_home_page(client: TestClient) -> None:
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     assert "https://ebtapi.com/mcp" in response.text
-    for href in ("/privacy", "/docs", "https://github.com/cacheflow/ebt-snap-api"):
+    for href in (
+        "/privacy",
+        "/terms",
+        "/docs",
+        "https://github.com/cacheflow/ebt-snap-api",
+    ):
         assert f'href="{href}"' in response.text
 
 
@@ -45,7 +50,18 @@ def test_privacy_contact(client: TestClient, monkeypatch: pytest.MonkeyPatch) ->
     assert 'href="mailto:hi@example.com"' in client.get("/privacy").text
 
 
-@pytest.mark.parametrize("path", ["/", "/privacy"])
+def test_terms_page(client: TestClient) -> None:
+    response = client.get("/terms")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "ebtapi.com" in response.text
+    assert "not affiliated with" in response.text
+    assert re.search(r"Effective \w+ \d+, \d{4}", response.text)
+    assert 'href="/privacy"' in response.text
+
+
+@pytest.mark.parametrize("path", ["/", "/privacy", "/terms"])
 def test_pages_are_self_contained_and_set_no_cookies(
     client: TestClient, path: str
 ) -> None:
@@ -94,6 +110,7 @@ def test_openapi_schema_is_ready_for_chatgpt_actions(client: TestClient) -> None
     assert spec["servers"][0]["url"] == "https://ebtapi.com"
     assert "/health" not in spec["paths"]
     assert "/" not in spec["paths"]
+    assert "/terms" not in spec["paths"]
     operation_ids = {
         op["operationId"]
         for path_item in spec["paths"].values()

@@ -13,6 +13,10 @@ def clean(value: str | None) -> str | None:
     return cleaned or None
 
 
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _normalize_store_type_filter(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", value.strip().lower()).strip("_")
 
@@ -34,23 +38,25 @@ def apply_store_filters(
     q = clean(q)
 
     if state:
-        stmt = stmt.where(Store.state.ilike(f"%{state}%"))
+        stmt = stmt.where(Store.state == state.upper())
     if city:
-        stmt = stmt.where(Store.city.ilike(f"%{city}%"))
+        stmt = stmt.where(Store.city == city)
     if zip_code:
         stmt = stmt.where(Store.zip_code == zip_code)
     if county:
-        stmt = stmt.where(Store.county.ilike(f"%{county}%"))
+        stmt = stmt.where(Store.county == county)
     if isinstance(store_type, str):
         cleaned_type = clean(store_type)
         if cleaned_type:
+            escaped_type = _escape_like(cleaned_type)
             normalized = _normalize_store_type_filter(cleaned_type)
-            stmt = stmt.where(
-                or_(
-                    Store.store_type.ilike(f"%{cleaned_type}%"),
-                    Store.store_type.ilike(f"%{normalized}%"),
+            conditions = [Store.store_type.ilike(f"%{escaped_type}%", escape="\\")]
+            if normalized and normalized != cleaned_type.lower():
+                escaped_normalized = _escape_like(normalized)
+                conditions.append(
+                    Store.store_type.ilike(f"%{escaped_normalized}%", escape="\\")
                 )
-            )
+            stmt = stmt.where(or_(*conditions))
     elif store_type:
         cleaned_types = [
             cleaned for item in store_type if isinstance(item, str) and (cleaned := clean(item))
@@ -59,17 +65,17 @@ def apply_store_filters(
             stmt = stmt.where(Store.store_type.in_(cleaned_types))
 
     if q:
-        query_pattern = f"%{q}%"
+        query_pattern = f"%{_escape_like(q)}%"
         stmt = stmt.where(
             or_(
-                Store.store_name.ilike(query_pattern),
-                Store.store_street_address.ilike(query_pattern),
-                Store.city.ilike(query_pattern),
-                Store.state.ilike(query_pattern),
-                Store.zip_code.ilike(query_pattern),
-                Store.zip4.ilike(query_pattern),
-                Store.county.ilike(query_pattern),
-                Store.store_type.ilike(query_pattern),
+                Store.store_name.ilike(query_pattern, escape="\\"),
+                Store.store_street_address.ilike(query_pattern, escape="\\"),
+                Store.city.ilike(query_pattern, escape="\\"),
+                Store.state.ilike(query_pattern, escape="\\"),
+                Store.zip_code.ilike(query_pattern, escape="\\"),
+                Store.zip4.ilike(query_pattern, escape="\\"),
+                Store.county.ilike(query_pattern, escape="\\"),
+                Store.store_type.ilike(query_pattern, escape="\\"),
             )
         )
     return stmt

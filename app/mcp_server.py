@@ -46,21 +46,29 @@ def _read_only(title: str) -> ToolAnnotations:
     )
 
 State = Annotated[
-    str | None, Field(description="Two-letter US state code, e.g. 'CA'.")
+    str | None,
+    Field(max_length=10, description="Two-letter US state code, e.g. 'CA'."),
 ]
-City = Annotated[str | None, Field(description="City name, e.g. 'Glendale'")]
-ZipCode = Annotated[str | None, Field(description="Five-digit ZIP code, e.g. '90001'.")]
-County = Annotated[str | None, Field(description="County name, e.g. 'Los Angeles'")]
+City = Annotated[
+    str | None, Field(max_length=100, description="City name, e.g. 'Glendale'")
+]
+ZipCode = Annotated[
+    str | None, Field(max_length=10, description="Five-digit ZIP code, e.g. '90001'.")
+]
+County = Annotated[
+    str | None, Field(max_length=100, description="County name, e.g. 'Los Angeles'")
+]
 Query = Annotated[
     str | None,
     Field(
+        max_length=100,
         description="Free-text search across name, address, city, state, ZIP, "
-        "county, and store type, e.g. 'tacos'."
+        "county, and store type, e.g. 'tacos'.",
     ),
 ]
 Limit = Annotated[int, Field(ge=1, le=100, description="Max results to return.")]
 Offset = Annotated[
-    int, Field(ge=0, description="Results to skip, for paging past `limit`.")
+    int, Field(ge=0, le=10_000, description="Results to skip, for paging past `limit`.")
 ]
 RecordId = Annotated[int, Field(description="USDA record_id of the location.")]
 
@@ -155,8 +163,9 @@ def create_mcp_server() -> FastMCP:
         store_type: Annotated[
             str | None,
             Field(
+                max_length=100,
                 description="USDA store type, e.g. 'Supermarket', 'Convenience "
-                "Store', 'Farmers and Markets'. Partial matches allowed."
+                "Store', 'Farmers and Markets'. Partial matches allowed.",
             ),
         ] = None,
         query: Query = None,
