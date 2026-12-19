@@ -37,7 +37,7 @@ def apply_database_password_override(database_url: str, password: str | None) ->
 class Settings:
     database_url: str
     app_name: str = "EBT Store API"
-    app_version: str = "0.1.0"  # x-release-please-version
+    app_version: str = "0.2.0"  # x-release-please-version
 
 
 def get_settings() -> Settings:
