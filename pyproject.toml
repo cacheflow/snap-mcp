@@ -11,6 +11,8 @@ dependencies = [
     "psycopg[binary]>=3.2,<4.0",
     "python-dotenv>=1.0,<2.0",
     "mcp>=1.12,<2",
+    # Live queries to the USDA ArcGIS layer (already installed via fastapi[standard]).
+    "httpx>=0.27,<1.0",
 ]
 
 [dependency-groups]

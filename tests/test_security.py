@@ -55,6 +55,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         )
         session.commit()
     monkeypatch.setattr(database, "get_engine", lambda: engine)
+    # These tests cover the Postgres backend; tests/test_arcgis.py covers ArcGIS.
+    monkeypatch.setenv("DATA_SOURCE", "postgres")
     monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
     monkeypatch.delenv("MAX_REQUEST_BODY_BYTES", raising=False)
     monkeypatch.setenv("RATE_LIMIT_PER_MINUTE", "0")

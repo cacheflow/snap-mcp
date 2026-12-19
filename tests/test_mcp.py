@@ -33,6 +33,7 @@ TOOL_NAMES = {
     "search_grocery_stores",
     "list_states",
     "list_rmp_counties",
+    "get_dataset_freshness",
 }
 
 
@@ -108,6 +109,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         )
         session.commit()
     monkeypatch.setattr(database, "get_engine", lambda: engine)
+    # These tests cover the Postgres backend; tests/test_arcgis.py covers ArcGIS.
+    monkeypatch.setenv("DATA_SOURCE", "postgres")
 
     # Default config: no MCP_ALLOWED_HOSTS, so /mcp is open to any client.
     monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
@@ -168,6 +171,7 @@ def test_every_tool_has_title_and_explicit_hints(mcp: McpClient) -> None:
         "search_grocery_stores": "Search grocery stores",
         "list_states": "List states with SNAP or RMP coverage",
         "list_rmp_counties": "List Restaurant Meals Program counties",
+        "get_dataset_freshness": "Get dataset freshness",
     }
     for tool in tools:
         assert tool["annotations"] == {
