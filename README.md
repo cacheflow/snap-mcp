@@ -1,7 +1,7 @@
 # EBT API
 ![EBT API](public/ebt-banner.svg)
 
-A FastAPI backend for searching EBT/SNAP-authorized retailers and Restaurant Meals Program locations stored in Supabase Postgres.
+A FastAPI backend for searching EBT/SNAP-authorized retailers and Restaurant Meals Program locations. By default every request queries the USDA's official ArcGIS layer live; a Supabase Postgres copy remains available as a fallback (see [Data source](#data-source)).
 
 The API supports filtered store search, pagination, full-text search, and individual store lookup by USDA `record_id`.
 
@@ -9,6 +9,7 @@ The API supports filtered store search, pagination, full-text search, and indivi
 
 - Python
 - FastAPI
+- httpx (USDA ArcGIS)
 - SQLAlchemy
 - PostgreSQL
 - Supabase
@@ -228,6 +229,7 @@ Tools are defined in `app/mcp_server.py` with the MCP Python SDK. They call the 
 | `get_rmp_restaurant`        | Get one RMP location by USDA `record_id` (`GET /rmp/{id}`)        |
 | `list_states`               | List states with SNAP or RMP coverage (`rmp_only=True`) and counts |
 | `list_rmp_counties`         | List RMP-participating counties in a state with location counts   |
+| `get_dataset_freshness`     | Data source and when USDA last updated it                         |
 
 List tools cap `limit` at 100 (the HTTP API allows 500) to keep results within a model's context.
 
@@ -287,22 +289,93 @@ curl -i https://ebtapi.com/.well-known/openai-apps-challenge
 
 ---
 
-# Development Notes
+# Data source
 
-Store filtering is handled by `apply_store_filters`.
-
-The list endpoint builds two SQL statements:
-
-1. A filtered store query for the current page of results.
-2. A filtered count query for the total number of matching records.
-
-Results are ordered by:
+Store data comes from the USDA SNAP Retailer Locator feature layer:
 
 ```txt
-store_name, id
+https://services1.arcgis.com/RLQu0rK7h4kbsBq5/arcgis/rest/services/snap_retailer_location_data/FeatureServer/0
 ```
 
-This keeps pagination stable across requests.
+`DATA_SOURCE` picks where the REST routes and MCP tools read from:
+
+| `DATA_SOURCE` | Reads from | Needs |
+| --- | --- | --- |
+| `arcgis` (default) | The USDA layer, live, on each request (`app/usda/`) | Outbound HTTPS to `services1.arcgis.com` |
+| `postgres` | The Supabase copy (`app/queries.py`, unchanged) | `DATABASE_URL` |
+
+Both return the same response shapes. Under `arcgis`:
+
+- `id` and `record_id` are both the USDA `Record_ID`. ArcGIS `ObjectId`s are reassigned whenever USDA republishes the layer, so they are returned as `object_id` but never used as identifiers.
+- `store_type` keeps this API's snake_case codes (`restaurant_meals_program`, `convenience_store`, …), mapped from USDA's labels (`Restaurant Meals Program`, `Convenience Store`, …).
+- RMP tools filter on USDA's `Restaurant Meals Program` type exactly, so ordinary restaurants and specialty stores never appear in RMP results.
+- USDA lists some `Record_ID`s more than once (for example as a convenience store and as an RMP restaurant). `get_rmp_restaurant` returns the RMP listing; `get_store` returns the lowest-`ObjectId` listing.
+- City, county and state filters are case-insensitive. Results are ordered by `Store_Name, Record_ID`.
+- Queries are sent as form-encoded POSTs, so long `WHERE` clauses never hit URL limits. Every user value is quoted with `''` escaping, and `LIKE` wildcards in `q` are escaped.
+- Responses are cached in memory for `USDA_ARCGIS_CACHE_TTL_SECONDS` (default 300). Failures are not cached.
+- HTTP 429/5xx, timeouts, connection errors, and ArcGIS error objects returned with HTTP 200 for codes 429/5xx are retried with exponential backoff and full jitter (`USDA_ARCGIS_MAX_RETRIES`, default 3). Anything else fails fast. Clients see a 503 / MCP tool error saying the USDA service is temporarily unavailable; the cause is logged.
+
+## Freshness
+
+`GET /metadata/freshness` and the `get_dataset_freshness` MCP tool report the source, its URL, and USDA's last data edit time (`editingInfo.dataLastEditDate`). USDA republishes roughly every two weeks.
+
+Limitations: the data is only as current as USDA's last publish. An authorization record does not guarantee that a retailer still accepts EBT today or that its payment terminal works; the MCP instructions tell assistants to suggest confirming with the store. Under `postgres`, the copy's import date isn't tracked, so freshness reports `data_mode: "snapshot"` and `sync_status: "unknown"`.
+
+## Environment variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATA_SOURCE` | `arcgis` | `arcgis` or `postgres` |
+| `USDA_ARCGIS_LAYER_URL` | the layer above | Override for testing or a mirror |
+| `USDA_ARCGIS_TIMEOUT_SECONDS` | `15` | Per-request timeout |
+| `USDA_ARCGIS_MAX_RETRIES` | `3` | Retries for transient failures |
+| `USDA_ARCGIS_CACHE_TTL_SECONDS` | `300` | In-memory response cache; `0` disables |
+| `DATABASE_URL` | — | Only needed for `DATA_SOURCE=postgres` |
+
+## Local development
+
+```bash
+uv sync
+uv run uvicorn main:app --reload           # live USDA data
+DATA_SOURCE=postgres uv run uvicorn main:app --reload   # Supabase copy
+uv run pytest
+```
+
+Tests never call USDA: `tests/test_arcgis.py` mocks the layer with `httpx.MockTransport` backed by an in-memory SQLite table using USDA's real field names, so the generated `WHERE`, ordering, paging and statistics queries are actually executed.
+
+Quick check against the real layer:
+
+```bash
+curl -G 'https://services1.arcgis.com/RLQu0rK7h4kbsBq5/arcgis/rest/services/snap_retailer_location_data/FeatureServer/0/query' \
+  --data-urlencode 'where=1=1' --data-urlencode 'outFields=*' \
+  --data-urlencode 'returnGeometry=false' --data-urlencode 'resultRecordCount=10' \
+  --data-urlencode 'f=json' | jq
+```
+
+## Deploying and rolling back
+
+No migration is needed. On Railway, `DATA_SOURCE` can be left unset (defaults to `arcgis`). After deploying, check:
+
+```bash
+curl -s https://ebtapi.com/metadata/freshness | jq
+curl -s 'https://ebtapi.com/rmp?state=CA&limit=1' | jq .total
+```
+
+To roll back to the Supabase copy without reverting code:
+
+```bash
+railway variable set DATA_SOURCE=postgres --service ebt-rmp-api --environment production
+```
+
+(Railway restarts the service when a variable changes.) Set it back to `arcgis` to return to live data.
+
+---
+
+# Development Notes
+
+Store filtering for the Postgres backend is handled by `apply_store_filters`; the ArcGIS backend builds the equivalent `WHERE` clause in `app/usda/queries.py:build_where`.
+
+Each list request runs two queries: one for the current page of results and one count for `total`.
 
 ---
 

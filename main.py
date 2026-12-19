@@ -10,7 +10,9 @@ from app.access_log import redact_access_log
 from app.config import Settings
 from app.mcp_server import create_mcp_server
 from app.pages import router as pages_router
+from app.usda.client import ArcGISError
 from app.rate_limit import RateLimit, RateLimitMiddleware
+from app.routers.metadata import router as metadata_router
 from app.routers.rmp import router as rmp_router
 from app.routers.stores import router as stores_router
 from app.security import (
@@ -71,7 +73,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             status_code=503,
         )
 
+    @app.exception_handler(ArcGISError)
+    async def handle_usda_error(request: Request, exc: ArcGISError) -> JSONResponse:
+        logger.exception("USDA ArcGIS query failed on %s", request.url.path)
+        return JSONResponse(
+            {
+                "detail": "The USDA SNAP retailer service is temporarily "
+                "unavailable. Try again in a minute."
+            },
+            status_code=503,
+        )
+
     app.include_router(stores_router)
+    app.include_router(metadata_router)
     app.include_router(rmp_router)
     app.include_router(pages_router)
 

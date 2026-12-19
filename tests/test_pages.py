@@ -80,7 +80,7 @@ def test_pages_do_not_shadow_the_mcp_mount(client: TestClient) -> None:
         follow_redirects=False,
     )
     assert response.status_code == 200
-    assert len(response.json()["result"]["tools"]) == 8
+    assert len(response.json()["result"]["tools"]) == 9
 
 
 @pytest.mark.parametrize(
@@ -122,4 +122,5 @@ def test_openapi_schema_is_ready_for_chatgpt_actions(client: TestClient) -> None
         "get_store",
         "list_rmp_restaurants",
         "get_rmp_restaurant",
+        "get_dataset_freshness",
     }

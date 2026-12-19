@@ -1,11 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
-
-from app import queries
-from app.database import get_session
-from app.models import Store
+from app.backends import StoreBackend, get_backend
 from app.schemas import StoreListResponse, StoreRead
 
 router = APIRouter(prefix="/stores", tags=["stores"])
@@ -13,7 +9,7 @@ router = APIRouter(prefix="/stores", tags=["stores"])
 
 @router.get("", response_model=StoreListResponse, operation_id="list_stores")
 def list_stores(
-    session: Annotated[Session, Depends(get_session)],
+    backend: Annotated[StoreBackend, Depends(get_backend)],
     state: Annotated[
         str | None, Query(max_length=10, description="Two-letter state code, e.g. CA")
     ] = None,
@@ -38,8 +34,7 @@ def list_stores(
     """Search USDA EBT/SNAP-authorized retailers. Filters combine with AND;
     `q` matches name, address, city, state, ZIP, county, or store type.
     Results are paginated; use `total` with `limit`/`offset` to page."""
-    return queries.search_stores(
-        session,
+    return backend.search_stores(
         state=state,
         city=city,
         county=county,
@@ -53,10 +48,10 @@ def list_stores(
 
 @router.get("/{record_id}", response_model=StoreRead, operation_id="get_store")
 def get_store(
-    record_id: int, session: Annotated[Session, Depends(get_session)]
-) -> Store:
+    record_id: int, backend: Annotated[StoreBackend, Depends(get_backend)]
+) -> StoreRead:
     """Get one EBT-authorized retailer by its USDA record_id."""
-    store = queries.get_store(session, record_id)
+    store = backend.get_store(record_id)
     if store is None:
         raise HTTPException(status_code=404, detail="Store not found")
     return store

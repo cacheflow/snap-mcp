@@ -16,16 +16,21 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
-from sqlalchemy.orm import Session
-
-from app import queries
-from app.database import session_scope
+from app.backends import (
+    CONVENIENCE_STORE_TYPE,
+    GROCERY_STORE_TYPES,
+    RMP_STORE_TYPE,
+    StoreBackend,
+    get_backend,
+)
 from app.schemas import (
     CountyListResponse,
+    DatasetFreshness,
     StateListResponse,
     StoreListResponse,
     StoreRead,
 )
+from app.usda.client import ArcGISError
 from app.utils.clamp import clamp
 
 T = TypeVar("T")
@@ -114,15 +119,20 @@ def _transport_security() -> TransportSecuritySettings:
     )
 
 
-async def _run(fn: Callable[[Session], T]) -> T:
-    # SQLAlchemy here is synchronous; FastMCP would call a sync tool directly on
-    # the event loop, so run the query on a worker thread instead.
+async def _run(fn: Callable[[StoreBackend], T]) -> T:
+    # Both backends are synchronous (httpx / SQLAlchemy); FastMCP would call a
+    # sync tool directly on the event loop, so run it on a worker thread.
     def call() -> T:
-        with session_scope() as session:
-            return fn(session)
+        return fn(get_backend())
 
     try:
         return await anyio.to_thread.run_sync(call)
+    except ArcGISError:
+        logger.exception("USDA ArcGIS query failed")
+        raise ToolError(
+            "The USDA SNAP retailer service is temporarily unavailable. "
+            "Try again in a minute."
+        ) from None
     except SQLAlchemyError:
         # The driver's message includes the database host, so don't return it.
         logger.exception("Database query failed")
@@ -143,7 +153,11 @@ def create_mcp_server() -> FastMCP:
             "`rmp_only=True` and `list_rmp_counties` to check where RMP is available; "
             "use the store tools for groceries, convenience stores, and other "
             "retailers. Search tools return `total`, so page with `offset` if "
-            "total > limit."
+            "total > limit. Results come from USDA authorization records: a "
+            "listing does not guarantee that a retailer currently accepts EBT or "
+            "that its payment terminal is working, so suggest confirming with the "
+            "store before relying on it. Use `get_dataset_freshness` to see when "
+            "USDA last updated the data."
         ),
         # Read-only, no server-initiated messages: no need for sessions, and
         # plain JSON responses are simpler for clients and load balancers.
@@ -176,8 +190,7 @@ def create_mcp_server() -> FastMCP:
         convenience stores, farmers markets, etc.). Filters combine with AND."""
         try:
             return await _run(
-                lambda s: queries.search_stores(
-                    s,
+                lambda b: b.search_stores(
                     state=state,
                     city=city,
                     zip_code=zip_code,
@@ -212,13 +225,12 @@ def create_mcp_server() -> FastMCP:
         prepared meals with EBT. Filters combine with AND."""
         try:
             return await _run(
-                lambda s: queries.search_stores(
-                    s,
+                lambda b: b.search_stores(
                     state=state,
                     city=city,
                     zip_code=zip_code,
                     county=county,
-                    store_type=queries.RMP_STORE_TYPE,
+                    store_type=RMP_STORE_TYPE,
                     q=query,
                     limit=clamp(limit, MIN_LIMIT, MAX_LIMIT),
                     offset=offset,
@@ -248,13 +260,12 @@ def create_mcp_server() -> FastMCP:
         try:
             clamped_limit = clamp(limit, MIN_LIMIT, MAX_LIMIT)
             return await _run(
-                lambda s: queries.search_stores(
-                    s,
+                lambda b: b.search_stores(
                     state=state,
                     city=city,
                     zip_code=zip_code,
                     county=county,
-                    store_type=queries.CONVENIENCE_STORE_TYPE,
+                    store_type=CONVENIENCE_STORE_TYPE,
                     q=query,
                     limit=clamped_limit,
                     offset=offset,
@@ -274,13 +285,13 @@ def create_mcp_server() -> FastMCP:
         """Get full details for one EBT/SNAP-authorized retailer by record_id
         (from search_stores results)."""
         try:
-            def _fetch(s: Session) -> StoreRead | None:
-                store = queries.get_store(s, record_id)
+            def _fetch(b: StoreBackend) -> StoreRead:
+                store = b.get_store(record_id)
                 if store is None:
                     raise ToolError(
                         f"No SNAP retailer with record_id {record_id}."
                     )
-                return StoreRead.model_validate(store)
+                return store
 
             result = await _run(_fetch)
             return result
@@ -309,17 +320,12 @@ def create_mcp_server() -> FastMCP:
         EBT-eligible items. Filters combine with AND."""
         try:
             return await _run(
-                lambda s: queries.search_stores(
-                    s,
+                lambda b: b.search_stores(
                     state=state,
                     city=city,
                     zip_code=zip_code,
                     county=county,
-                    store_type=[
-                        queries.GROCERY_STORE_TYPE,
-                        queries.SUPER_STORE_TYPE,
-                        queries.SUPER_MARKET_TYPE,
-                    ],
+                    store_type=GROCERY_STORE_TYPES,
                     q=query,
                     limit=clamp(limit, MIN_LIMIT, MAX_LIMIT),
                     offset=offset,
@@ -339,15 +345,13 @@ def create_mcp_server() -> FastMCP:
         """Get full details for one Restaurant Meals Program location by
         record_id (from search_rmp_restaurants results)."""
         try:
-            def _fetch(s: Session) -> StoreRead:
-                store = queries.get_store(
-                    s, record_id, store_type=queries.RMP_STORE_TYPE
-                )
+            def _fetch(b: StoreBackend) -> StoreRead:
+                store = b.get_store(record_id, store_type=RMP_STORE_TYPE)
                 if store is None:
                     raise ToolError(
                         f"No Restaurant Meals Program location with record_id {record_id}."
                     )
-                return StoreRead.model_validate(store)
+                return store
 
             return await _run(_fetch)
         except ToolError:
@@ -377,7 +381,7 @@ def create_mcp_server() -> FastMCP:
         counts. Set rmp_only=True to see which states participate in the
         Restaurant Meals Program (RMP)."""
         try:
-            return await _run(lambda s: queries.list_states(s, rmp_only=rmp_only))
+            return await _run(lambda b: b.list_states(rmp_only=rmp_only))
         except ToolError:
             raise
         except Exception:
@@ -402,7 +406,7 @@ def create_mcp_server() -> FastMCP:
         locations, with location counts. Returns an empty list if the state does
         not participate in RMP."""
         try:
-            return await _run(lambda s: queries.list_rmp_counties(s, state=state))
+            return await _run(lambda b: b.list_rmp_counties(state=state))
         except ToolError:
             raise
         except Exception:
@@ -410,5 +414,22 @@ def create_mcp_server() -> FastMCP:
             raise ToolError(
                 f"Unexpected error listing RMP counties for state {state}."
             ) from None
+
+    @mcp.tool(
+        title="Get dataset freshness",
+        annotations=_read_only("Get dataset freshness"),
+    )
+    async def get_dataset_freshness() -> DatasetFreshness:
+        """Report where the SNAP retailer data comes from and when USDA last
+        updated it. USDA publishes updates about every two weeks; an
+        authorization record does not guarantee a retailer's EBT terminal is
+        working."""
+        try:
+            return await _run(lambda b: b.dataset_freshness())
+        except ToolError:
+            raise
+        except Exception:
+            logger.exception("Error getting dataset freshness")
+            raise ToolError("Unexpected error getting dataset freshness.") from None
 
     return mcp

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict
 
 
@@ -51,3 +53,16 @@ class CountyListResponse(BaseModel):
     state_name: str
     total: int
     items: list[CountyRead]
+
+
+class DatasetFreshness(BaseModel):
+    source: str
+    source_url: str | None
+    # "live": every request queries USDA ArcGIS. "snapshot": served from the
+    # Postgres copy loaded by scripts/import_stores.py.
+    data_mode: str
+    # When USDA last edited the data (ArcGIS editingInfo.dataLastEditDate).
+    source_updated_at: datetime | None
+    last_synced_at: datetime | None
+    sync_status: str
+    note: str

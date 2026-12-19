@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 
 MCP_URL = "https://ebtapi.com/mcp"
 REPO_URL = "https://github.com/cacheflow/ebt-snap-api"
-PRIVACY_EFFECTIVE_DATE = "December 15, 2026"
+PRIVACY_EFFECTIVE_DATE = "December 19, 2026"
 TERMS_EFFECTIVE_DATE = "December 19, 2026"
 
 router = APIRouter(include_in_schema=False, default_response_class=HTMLResponse)
@@ -167,8 +167,11 @@ database.</p>
 (hosting) keep standard request logs. These include IP addresses, times, and the
 address requested. If you use the REST API, that address can contain your search
 terms. Cloudflare may also set a cookie that it needs for security checks.</li>
-<li><strong>Supabase</strong> hosts the database, so it receives search terms as
-part of each lookup. It does not receive your IP address from us.</li>
+<li><strong>The USDA</strong> hosts the retailer data on ArcGIS (Esri). The app
+looks up each search there, so the USDA and Esri receive your search terms. They
+do not receive your IP address from us.</li>
+<li><strong>Supabase</strong> hosts a backup copy of the data. When the app is
+switched to that copy, Supabase receives search terms as part of each lookup.</li>
 </ul>
 <p>Each service keeps its logs for as long as its own policies say. We have no
 separate copy.</p>
