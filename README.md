@@ -268,6 +268,21 @@ CONTACT_EMAIL=you@example.com                # Displayed on /privacy
 OPENAI_APPS_CHALLENGE=<challenge-token>      # Served at /.well-known/openai-apps-challenge
 ```
 
+### OpenAI domain verification
+
+The public `GET /.well-known/openai-apps-challenge` route returns
+`OPENAI_APPS_CHALLENGE` as plain text (HTTP 200, no JSON wrapper or newline).
+When unset or blank, it returns 404. This route is registered before the MCP
+mount and does not change MCP authentication or client compatibility.
+
+From the linked Railway project, set the production challenge and trigger a
+deployment of the existing application:
+
+```bash
+railway variable set OPENAI_APPS_CHALLENGE=bHvroiSNz54U3RnG6lj7hS9wRo4rgZvjxGsFocoN7qc --service ebt-rmp-api --environment production
+curl -i https://ebtapi.com/.well-known/openai-apps-challenge
+```
+
 `mcp` is pinned `<2`: the server uses the 1.x `FastMCP` API.
 
 ---

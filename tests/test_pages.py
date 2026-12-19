@@ -67,17 +67,23 @@ def test_pages_do_not_shadow_the_mcp_mount(client: TestClient) -> None:
     assert len(response.json()["result"]["tools"]) == 8
 
 
+@pytest.mark.parametrize(
+    "token", ["verify-token-123", "bHvroiSNz54U3RnG6lj7hS9wRo4rgZvjxGsFocoN7qc"]
+)
 def test_openai_domain_challenge(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, token: str
 ) -> None:
     monkeypatch.delenv("OPENAI_APPS_CHALLENGE", raising=False)
     assert client.get("/.well-known/openai-apps-challenge").status_code == 404
 
-    monkeypatch.setenv("OPENAI_APPS_CHALLENGE", "verify-token-123")
-    response = client.get("/.well-known/openai-apps-challenge")
+    monkeypatch.setenv("OPENAI_APPS_CHALLENGE", token)
+    response = client.get("/.well-known/openai-apps-challenge", follow_redirects=False)
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/plain")
-    assert response.text == "verify-token-123"
+    assert response.content == token.encode("ascii")
+    head = client.head("/.well-known/openai-apps-challenge")
+    assert head.status_code == 200
+    assert head.content == b""
 
 
 def test_openapi_schema_is_ready_for_chatgpt_actions(client: TestClient) -> None:
