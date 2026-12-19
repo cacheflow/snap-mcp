@@ -1,4 +1,4 @@
-"""The HTML pages directory listings link to: / and /privacy.
+"""The HTML pages directory listings link to: /, /privacy, and /terms.
 
 Self-contained (inline CSS, no external assets, no scripts, no cookies).
 """
@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 MCP_URL = "https://ebtapi.com/mcp"
 REPO_URL = "https://github.com/cacheflow/ebt-snap-api"
 PRIVACY_EFFECTIVE_DATE = "December 15, 2026"
+TERMS_EFFECTIVE_DATE = "December 19, 2026"
 
 router = APIRouter(include_in_schema=False, default_response_class=HTMLResponse)
 
@@ -115,6 +116,7 @@ endorsed by the USDA.</p>
 <footer>
 <a href="/docs">REST API docs</a>
 <a href="/privacy">Privacy</a>
+<a href="/terms">Terms</a>
 <a href="{REPO_URL}">GitHub</a>
 </footer>
 """,
@@ -190,6 +192,63 @@ people who receive benefits. SNAP API is not affiliated with the USDA.</p>
 <footer>
 <a href="/">Home</a>
 <a href="/docs">REST API docs</a>
+<a href="/terms">Terms</a>
+<a href="{REPO_URL}">GitHub</a>
+</footer>
+""",
+    )
+
+
+def _terms() -> str:
+    return _page(
+        "Terms of service: SNAP API",
+        "Terms for using the SNAP API website, REST API, and MCP connector.",
+        f"""
+<h1>Terms of service</h1>
+<p class="muted">Effective {TERMS_EFFECTIVE_DATE}</p>
+
+<p>These terms govern your use of the SNAP API website, REST API, and MCP
+connector at ebtapi.com. By using the service, you agree to these terms.</p>
+
+<h2>What this service is</h2>
+<p>SNAP API is an independent, read-only lookup tool over public USDA SNAP
+retailer and Restaurant Meals Program (RMP) records. It is not affiliated with,
+endorsed by, or operated by the USDA or any government agency.</p>
+
+<h2>Accuracy and eligibility</h2>
+<p>Retailer listings can be incomplete or out of date. Participation in SNAP and
+the Restaurant Meals Program changes over time, and individual eligibility for
+SNAP or RMP varies by state, county, and household. Always confirm acceptance
+with the store or restaurant before you go. Nothing returned by SNAP API is
+legal, financial, or benefits eligibility advice.</p>
+
+<h2>Acceptable use</h2>
+<p>You may use SNAP API for personal, civic, or commercial lookups within our
+published rate limits. Do not attempt to disrupt the service, bypass rate
+limits, probe for vulnerabilities, or send personal or sensitive benefit account
+information in queries.</p>
+
+<h2>Availability and warranty disclaimer</h2>
+<p>SNAP API is provided free of charge on an “as is” and “as available” basis,
+without warranties of any kind. We may change, rate-limit, or discontinue the
+service at any time without notice. To the fullest extent permitted by law, we
+are not liable for any damages arising from your use of or reliance on the
+service or its data.</p>
+
+<h2>Privacy</h2>
+<p>See our <a href="/privacy">privacy policy</a> for what little information is
+processed when you make a request.</p>
+
+<h2>Changes</h2>
+<p>If these terms change, we will update this page and its effective date.</p>
+
+<h2>Contact</h2>
+<p>{_contact()}</p>
+
+<footer>
+<a href="/">Home</a>
+<a href="/docs">REST API docs</a>
+<a href="/privacy">Privacy</a>
 <a href="{REPO_URL}">GitHub</a>
 </footer>
 """,
@@ -205,6 +264,11 @@ def home() -> str:
 @router.api_route("/privacy", methods=["GET", "HEAD"])
 def privacy() -> str:
     return _privacy()
+
+
+@router.api_route("/terms", methods=["GET", "HEAD"])
+def terms() -> str:
+    return _terms()
 
 
 @router.api_route(

@@ -15,19 +15,25 @@ router = APIRouter(prefix="/stores", tags=["stores"])
 def list_stores(
     session: Annotated[Session, Depends(get_session)],
     state: Annotated[
-        str | None, Query(description="Two-letter state code, e.g. CA")
+        str | None, Query(max_length=10, description="Two-letter state code, e.g. CA")
     ] = None,
     city: Annotated[
-        str | None, Query(description="City name, e.g. Los Angeles")
+        str | None, Query(max_length=100, description="City name, e.g. Los Angeles")
     ] = None,
     county: Annotated[
-        str | None, Query(description="County name, e.g. 'Los Angeles'")
+        str | None, Query(max_length=100, description="County name, e.g. 'Los Angeles'")
     ] = None,
-    zip_code: Annotated[str | None, Query(description="Five-digit ZIP code")] = None,
-    store_type: Annotated[str | None, Query(description="USDA store type")] = None,
+    zip_code: Annotated[
+        str | None, Query(max_length=10, description="Five-digit ZIP code")
+    ] = None,
+    store_type: Annotated[
+        str | None, Query(max_length=100, description="USDA store type")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 25,
-    q: Annotated[str | None, Query(description="Full-text search query")] = None,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    q: Annotated[
+        str | None, Query(max_length=100, description="Full-text search query")
+    ] = None,
+    offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
 ) -> StoreListResponse:
     """Search USDA EBT/SNAP-authorized retailers. Filters combine with AND;
     `q` matches name, address, city, state, ZIP, county, or store type.
